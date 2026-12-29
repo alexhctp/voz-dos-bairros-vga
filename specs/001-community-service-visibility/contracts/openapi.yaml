@@ -1,0 +1,1151 @@
+openapi: 3.1.0
+info:
+  title: Voz dos Bairros VGA API
+  version: 1.0.0
+  description: API pública para consulta, mobilização comunitária e exportação sem PII.
+  license:
+    name: Not specified
+security: []
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: voz-dos-bairros.example
+tags:
+  - name: Catalog
+    description: Bairros, categorias e canais institucionais verificáveis.
+  - name: Incidents
+    description: Consulta e participação comunitária em ocorrências públicas.
+  - name: Reports
+    description: Exportações públicas sem dados pessoais.
+paths:
+  /api/v1/catalog:
+    get:
+      tags: [Catalog]
+      operationId: getCatalog
+      summary: Consultar bairros, categorias e canais verificados ativos
+      responses:
+        "200":
+          description: Catálogo público
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [neighborhoods, categories]
+                properties:
+                  neighborhoods:
+                    type: array
+                    items: { $ref: "#/components/schemas/Neighborhood" }
+                  categories:
+                    type: array
+                    items: { $ref: "#/components/schemas/Category" }
+        "500":
+          $ref: "#/components/responses/Problem"
+        "400":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/dashboard:
+    get:
+      tags: [Incidents]
+      operationId: getDashboard
+      summary: Consultar KPIs e lista filtrada
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - $ref: "#/components/parameters/CategoryId"
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentStatus" }
+        - name: streetName
+          in: query
+          description: Busca por chave normalizada da rua, sem número residencial.
+          schema: { type: string, minLength: 2, maxLength: 120 }
+      responses:
+        "200":
+          description: Dados públicos cacheáveis do dashboard
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/matches:
+    get:
+      tags: [Incidents]
+      operationId: findIncidentMatches
+      summary: Encontrar ocorrências abertas similares nas últimas 12 horas
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodIdRequired"
+        - $ref: "#/components/parameters/CategoryIdRequired"
+        - name: streetName
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 120 }
+      responses:
+        "200":
+          description: Candidatas para adesão; lista vazia quando não há correspondência
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matches]
+                properties:
+                  matches:
+                    type: array
+                    items: { $ref: "#/components/schemas/IncidentSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents:
+    get:
+      tags: [Incidents]
+      operationId: listIncidentsV1
+      summary: Listar resumos públicos de ocorrências
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - $ref: "#/components/parameters/CategoryId"
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentStatus" }
+      responses:
+        "200":
+          description: Ocorrências filtradas, sem dados pessoais
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IncidentSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [Incidents]
+      operationId: createIncident
+      summary: Criar ocorrência pública e registrar o autor como afetado
+      description: Revalida duplicatas dentro da transação. Não aceita endereço residencial nem PII.
+      security:
+        - TurnstileToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateIncidentRequest" }
+      responses:
+        "201":
+          description: Ocorrência criada; token anônimo rotativo definido como cookie HttpOnly
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incident, participantCounted]
+                properties:
+                  incident: { $ref: "#/components/schemas/IncidentSummary" }
+                  participantCounted: { const: true }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "409":
+          $ref: "#/components/responses/Problem409IncidentExists"
+        "422":
+          $ref: "#/components/responses/Problem422Privacy"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}:
+    get:
+      tags: [Incidents]
+      operationId: getIncident
+      summary: Consultar ocorrência e métricas públicas
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Detalhes públicos da ocorrência
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Incident" }
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/summary:
+    get:
+      tags: [Incidents]
+      operationId: getIncidentShareSummary
+      summary: Gerar resumo textual de ocorrência para compartilhamento
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Texto sem dados pessoais, pronto para copiar/compartilhar
+          content:
+            text/plain:
+              schema: { type: string }
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/affected:
+    post:
+      tags: [Incidents]
+      operationId: joinIncident
+      summary: Registrar participação afetada uma vez por token ativo
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Resultado idempotente; cria cookie HttpOnly se necessário
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counted, affectedCount]
+                properties:
+                  counted: { type: boolean }
+                  affectedCount: { type: integer, minimum: 1 }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: A ação para esse ator/incidente já ocorreu nas últimas 24 horas.
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/protocols:
+    post:
+      tags: [Incidents]
+      operationId: addProtocol
+      summary: Validar e vincular protocolo canônico
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddProtocolRequest" }
+      responses:
+        "201":
+          description: Protocolo vinculado; cria cookie HttpOnly se necessário
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Protocol" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: Protocolo já vinculado à ocorrência
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ProblemDetails" }
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/email-actions:
+    post:
+      tags: [Incidents]
+      operationId: startEmailAction
+      summary: Registrar ação explícita e devolver conteúdo editável de cobrança
+      description: Conta uma ação iniciada; não significa envio, entrega ou leitura de e-mail.
+      security:
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailPressureRequest" }
+      responses:
+        "200":
+          description: Ação registrada; mailto pode ser nulo se exceder o limite seguro
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded, pressureCount, to, cc, subject, body, mailtoUrl]
+                properties:
+                  recorded: { const: true }
+                  pressureCount: { type: integer, minimum: 1 }
+                  to: { type: array, items: { type: string, format: email } }
+                  cc: { type: array, items: { type: string, format: email } }
+                  subject: { type: string }
+                  body: { type: string }
+                  mailtoUrl: { type: [string, "null"], format: uri }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: A ação para esse ator/incidente já ocorreu nas últimas 24 horas.
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/resolution-confirmations:
+    post:
+      tags: [Incidents]
+      operationId: confirmResolution
+      summary: Confirmar resolução com token anônimo ativo
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Confirmação idempotente; cria cookie HttpOnly se necessário
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counted, resolutionConfirmations, affectedCount, status]
+                properties:
+                  counted: { type: boolean }
+                  resolutionConfirmations: { type: integer, minimum: 0 }
+                  affectedCount: { type: integer, minimum: 1 }
+                  status: { $ref: "#/components/schemas/IncidentStatus" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: A ação para esse ator/incidente já ocorreu nas últimas 24 horas.
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/reports:
+    get:
+      tags: [Reports]
+      operationId: exportReport
+      summary: Exportar relatório público em CSV sem PII
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          description: Data inicial inclusiva do período do relatório; omitida, não limita o início.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Data final inclusiva do período do relatório; omitida, não limita o fim.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          $ref: "#/components/responses/ReportExport"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/reports/summary:
+    get:
+      tags: [Reports]
+      operationId: getReportSummary
+      summary: Gerar texto consolidado sem dados pessoais
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          description: Data inicial inclusiva do período do relatório; omitida, não limita o início.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Data final inclusiva do período do relatório; omitida, não limita o fim.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Texto sem PII precedido por linhas de Escopo, Data de emissão, Emissor e Versão.
+          content:
+            text/plain:
+              schema: { type: string }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/catalog:
+    get:
+      tags: [Catalog]
+      operationId: getCatalogAlias
+      summary: Alias compatível para consultar o catálogo
+      responses:
+        "200":
+          description: Mesmo catálogo de `/api/v1/catalog`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [neighborhoods, categories]
+                properties:
+                  neighborhoods:
+                    type: array
+                    items: { $ref: "#/components/schemas/Neighborhood" }
+                  categories:
+                    type: array
+                    items: { $ref: "#/components/schemas/Category" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/dashboard:
+    get:
+      tags: [Incidents]
+      operationId: getDashboardAlias
+      summary: Alias compatível para consultar KPIs e lista filtrada
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - $ref: "#/components/parameters/CategoryId"
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentStatus" }
+        - name: streetName
+          in: query
+          description: Busca por chave normalizada da rua, sem número residencial.
+          schema: { type: string, minLength: 2, maxLength: 120 }
+      responses:
+        "200":
+          description: Mesmo DashboardSummary de `/api/v1/dashboard`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/matches:
+    get:
+      tags: [Incidents]
+      operationId: findIncidentMatchesAlias
+      summary: Alias compatível para encontrar ocorrências similares
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodIdRequired"
+        - $ref: "#/components/parameters/CategoryIdRequired"
+        - name: streetName
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 120 }
+      responses:
+        "200":
+          description: Mesmo resultado de `/api/v1/incidents/matches`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matches]
+                properties:
+                  matches:
+                    type: array
+                    items: { $ref: "#/components/schemas/IncidentSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents:
+    get:
+      tags: [Incidents]
+      operationId: listIncidentsAlias
+      summary: Alias compatível para listar resumos públicos
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - $ref: "#/components/parameters/CategoryId"
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentStatus" }
+      responses:
+        "200":
+          description: Mesmo resultado de `/api/v1/incidents`
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IncidentSummary" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [Incidents]
+      operationId: createIncidentAlias
+      summary: Alias compatível para criar ocorrência
+      security:
+        - TurnstileToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateIncidentRequest" }
+      responses:
+        "201":
+          description: Mesmo resultado de `POST /api/v1/incidents`
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incident, participantCounted]
+                properties:
+                  incident: { $ref: "#/components/schemas/IncidentSummary" }
+                  participantCounted: { const: true }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "409":
+          $ref: "#/components/responses/Problem409IncidentExists"
+        "422":
+          $ref: "#/components/responses/Problem422Privacy"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}:
+    get:
+      tags: [Incidents]
+      operationId: getIncidentAlias
+      summary: Alias compatível para consultar uma ocorrência
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Mesmo detalhe de `/api/v1/incidents/{incidentId}`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Incident" }
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}/summary:
+    get:
+      tags: [Incidents]
+      operationId: getIncidentShareSummaryAlias
+      summary: Alias compatível para resumo de ocorrência
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Mesmo resumo textual de `/api/v1/incidents/{incidentId}/summary`
+          content:
+            text/plain:
+              schema: { type: string }
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}/affected:
+    post:
+      tags: [Incidents]
+      operationId: joinIncidentAlias
+      summary: Alias compatível para registrar participação afetada
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Mesmo resultado de `/api/v1/incidents/{incidentId}/affected`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counted, affectedCount]
+                properties:
+                  counted: { type: boolean }
+                  affectedCount: { type: integer, minimum: 1 }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}/protocols:
+    post:
+      tags: [Incidents]
+      operationId: addProtocolAlias
+      summary: Alias compatível para validar e vincular protocolo
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddProtocolRequest" }
+      responses:
+        "201":
+          description: Mesmo resultado de `/api/v1/incidents/{incidentId}/protocols`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Protocol" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}/email-pressure:
+    post:
+      tags: [Incidents]
+      operationId: startEmailPressure
+      summary: Registrar ação explícita de pressão por e-mail
+      description: Conta uma ação iniciada; não significa envio, entrega ou leitura de e-mail.
+      security:
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailPressureRequest" }
+      responses:
+        "200":
+          description: Ação registrada; mailto pode ser nulo se exceder limite seguro
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded, pressureCount, to, cc, subject, body, mailtoUrl]
+                properties:
+                  recorded: { const: true }
+                  pressureCount: { type: integer, minimum: 1 }
+                  to: { type: array, items: { type: string, format: email } }
+                  cc: { type: array, items: { type: string, format: email } }
+                  subject: { type: string }
+                  body: { type: string }
+                  mailtoUrl: { type: [string, "null"], format: uri }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          description: A ação para esse ator/incidente já ocorreu nas últimas 24 horas.
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/email-pressure:
+    post:
+      tags: [Incidents]
+      operationId: startEmailPressureV1Alias
+      summary: Alias v1 para registrar pressão por e-mail
+      security:
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailPressureRequest" }
+      responses:
+        "200":
+          description: Mesmo resultado de `/api/incidents/{incidentId}/email-pressure`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded, pressureCount, to, cc, subject, body, mailtoUrl]
+                properties:
+                  recorded: { const: true }
+                  pressureCount: { type: integer, minimum: 1 }
+                  to: { type: array, items: { type: string, format: email } }
+                  cc: { type: array, items: { type: string, format: email } }
+                  subject: { type: string }
+                  body: { type: string }
+                  mailtoUrl: { type: [string, "null"], format: uri }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/incidents/{incidentId}/resolve-vote:
+    post:
+      tags: [Incidents]
+      operationId: castResolveVote
+      summary: Registrar voto de resolução
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Voto registrado idempotentemente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counted, resolutionConfirmations, affectedCount, status]
+                properties:
+                  counted: { type: boolean }
+                  resolutionConfirmations: { type: integer, minimum: 0 }
+                  affectedCount: { type: integer, minimum: 1 }
+                  status: { $ref: "#/components/schemas/IncidentStatus" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/incidents/{incidentId}/resolve-vote:
+    post:
+      tags: [Incidents]
+      operationId: castResolveVoteV1Alias
+      summary: Alias v1 para registrar voto de resolução
+      security:
+        - ParticipantCookie: []
+          TurnstileToken: []
+        - TurnstileToken: []
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Mesmo resultado de `/api/incidents/{incidentId}/resolve-vote`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [counted, resolutionConfirmations, affectedCount, status]
+                properties:
+                  counted: { type: boolean }
+                  resolutionConfirmations: { type: integer, minimum: 0 }
+                  affectedCount: { type: integer, minimum: 1 }
+                  status: { $ref: "#/components/schemas/IncidentStatus" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403Turnstile"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/reports:
+    get:
+      tags: [Reports]
+      operationId: exportReportLegacyAlias
+      summary: Alias compatível para a exportação CSV legada
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          $ref: "#/components/responses/ReportExport"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/reports/export:
+    get:
+      tags: [Reports]
+      operationId: exportReportAlias
+      summary: Exportar relatório público em CSV sem PII
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          description: Data inicial inclusiva; omitida, não limita o início.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Data final inclusiva; omitida, não limita o fim.
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          $ref: "#/components/responses/ReportExport"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/v1/reports/export:
+    get:
+      tags: [Reports]
+      operationId: exportReportV1Alias
+      summary: Alias v1 para exportar relatório CSV
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          $ref: "#/components/responses/ReportExport"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/reports/summary:
+    get:
+      tags: [Reports]
+      operationId: getReportSummaryAlias
+      summary: Alias compatível para resumo textual de relatório
+      parameters:
+        - $ref: "#/components/parameters/NeighborhoodId"
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Mesmo texto de `/api/v1/reports/summary`
+          content:
+            text/plain:
+              schema: { type: string }
+        "400":
+          $ref: "#/components/responses/Problem400"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  parameters:
+    NeighborhoodId:
+      name: neighborhoodId
+      in: query
+      description: Bairro que delimita o relatório; quando omitido, inclui todos os bairros.
+      schema: { type: string, format: uuid }
+    NeighborhoodIdRequired:
+      name: neighborhoodId
+      in: query
+      required: true
+      schema: { type: string, format: uuid }
+    CategoryId:
+      name: categoryId
+      in: query
+      schema: { type: string, format: uuid }
+    CategoryIdRequired:
+      name: categoryId
+      in: query
+      required: true
+      schema: { type: string, format: uuid }
+    IncidentId:
+      name: incidentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  securitySchemes:
+    TurnstileToken:
+      type: apiKey
+      in: header
+      name: X-Turnstile-Token
+      description: Token validado no servidor com Cloudflare Siteverify.
+    ParticipantCookie:
+      type: apiKey
+      in: cookie
+      name: participant
+      description: Token aleatório rotativo; armazenar apenas digest HMAC server-side.
+  schemas:
+    IncidentStatus:
+      type: string
+      enum: [OPEN, IN_COLLECTION, RESOLVED]
+    CreateIncidentRequest:
+      type: object
+      additionalProperties: false
+      required: [neighborhoodId, categoryId, streetName, description]
+      properties:
+        neighborhoodId: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
+        streetName:
+          type: string
+          minLength: 2
+          maxLength: 120
+          description: Nome público sem número residencial; violação semântica retorna 422.
+        description:
+          type: string
+          minLength: 10
+          maxLength: 1000
+          description: Texto sem padrões de CPF, telefone ou e-mail; violação de privacidade retorna 422.
+    AddProtocolRequest:
+      type: object
+      additionalProperties: false
+      required: [serviceContactId, protocolNumber]
+      properties:
+        serviceContactId: { type: string, format: uuid }
+        protocolNumber:
+          type: string
+          minLength: 6
+          maxLength: 30
+          pattern: "^[A-Z0-9-]{6,30}$"
+    EmailPressureRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, enum: [open_mailto, copy_recipients, copy_body] }
+        idempotencyKey: { type: string, format: uuid }
+    Neighborhood:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        zone: { type: [string, "null"] }
+    Category:
+      type: object
+      required: [id, slug, name, requiresProtocol, contacts]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        requiresProtocol: { type: boolean }
+        contacts:
+          type: array
+          items:
+            type: object
+            required: [id, providerName, sourceUrl, verifiedAt]
+            properties:
+              id: { type: string, format: uuid }
+              providerName: { type: string }
+              departmentName: { type: [string, "null"] }
+              email: { type: [string, "null"], format: email }
+              channelType: { type: string, enum: [email, phone, web, other] }
+              channelValue: { type: [string, "null"] }
+              sourceUrl: { type: string, format: uri }
+              verifiedAt: { type: string, format: date-time }
+    IncidentSummary:
+      type: object
+      required: [id, neighborhood, category, streetName, status, affectedCount, emailPressureCount, protocolCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        neighborhood: { $ref: "#/components/schemas/Neighborhood" }
+        category: { $ref: "#/components/schemas/Category" }
+        streetName: { type: string }
+        status: { $ref: "#/components/schemas/IncidentStatus" }
+        affectedCount: { type: integer, minimum: 1 }
+        emailPressureCount: { type: integer, minimum: 0 }
+        protocolCount: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+    Incident:
+      allOf:
+        - $ref: "#/components/schemas/IncidentSummary"
+        - type: object
+          required: [description, resolutionConfirmations, protocols]
+          properties:
+            description: { type: string }
+            resolutionConfirmations: { type: integer, minimum: 0 }
+            resolvedAt: { type: [string, "null"], format: date-time }
+            protocols:
+              type: array
+              items: { $ref: "#/components/schemas/Protocol" }
+    Protocol:
+      type: object
+      required: [id, serviceContactId, protocolNumber, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        serviceContactId: { type: string, format: uuid }
+        protocolNumber: { type: string }
+        createdAt: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      required: [activeCount, emailPressureCount, protocolCount, rankings, averageResolutionHoursByCategory, incidents]
+      properties:
+        activeCount: { type: integer, minimum: 0 }
+        emailPressureCount: { type: integer, minimum: 0 }
+        protocolCount: { type: integer, minimum: 0 }
+        rankings:
+          type: array
+          description: Rankings de bairros e ruas ordenados por contagem decrescente de ocorrências ativas.
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/NeighborhoodRanking"
+              - $ref: "#/components/schemas/StreetRanking"
+        averageResolutionHoursByCategory:
+          type: array
+          items:
+            type: object
+            required: [categoryId, categoryName, averageHours]
+            properties:
+              categoryId: { type: string, format: uuid }
+              categoryName: { type: string }
+              averageHours:
+                type: [number, "null"]
+                minimum: 0
+                description: Nulo somente quando a categoria não tiver ocorrências resolvidas.
+        incidents:
+          type: array
+          items: { $ref: "#/components/schemas/IncidentSummary" }
+        averageResolutionSeconds:
+          type: [number, "null"]
+          minimum: 0
+          deprecated: true
+        averageResolutionByCategory:
+          type: array
+          deprecated: true
+        neighborhoodRankings:
+          type: array
+          deprecated: true
+        streetRankings:
+          type: array
+          deprecated: true
+    NeighborhoodRanking:
+      type: object
+      required: [kind, neighborhoodId, neighborhoodName, activeCount]
+      properties:
+        kind: { const: neighborhood }
+        neighborhoodId: { type: string, format: uuid }
+        neighborhoodName: { type: string }
+        activeCount: { type: integer, minimum: 0 }
+    StreetRanking:
+      type: object
+      required: [kind, neighborhoodId, neighborhoodName, streetName, activeCount]
+      properties:
+        kind: { const: street }
+        neighborhoodId: { type: string, format: uuid }
+        neighborhoodName: { type: string }
+        streetName: { type: string }
+        activeCount: { type: integer, minimum: 0 }
+    ProblemDetails:
+      type: object
+      description: RFC 7807; nunca incluir IP, token bruto ou dados pessoais.
+      required: [type, title, status, detail]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+  responses:
+    ReportExport:
+      description: CSV UTF-8 agregado e sem identificadores de morador; cabeçalho documenta o escopo efetivo.
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+        X-Report-Schema-Version:
+          required: true
+          description: Versão do esquema do relatório.
+          example: "1.0"
+          schema: { type: string }
+        X-Report-Scope:
+          required: true
+          description: Escopo efetivo no formato neighborhoodId={uuid|all};from={YYYY-MM-DD|all};to={YYYY-MM-DD|all}.
+          example: "neighborhoodId=all;from=2026-01-01;to=2026-12-31"
+          schema: { type: string }
+        X-Report-Issued-At:
+          required: true
+          description: Data e hora de emissão em RFC 3339.
+          schema: { type: string, format: date-time }
+        X-Report-Issuer:
+          required: true
+          description: Emissor institucional anônimo, sem identificação de pessoa física.
+          example: "Voz dos Bairros VGA (institucional; sem identificação de pessoa física)"
+          schema: { type: string }
+      content:
+        text/csv:
+          schema: { type: string }
+    Problem400:
+      description: Erro sintático ou estrutural, incluindo número de protocolo fora do formato `^[A-Z0-9-]{6,30}$`.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem422Privacy:
+      description: Bloqueio semântico de privacidade/LGPD; a resposta não repete o valor bloqueado.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem403Turnstile:
+      description: Token Turnstile ausente, inválido ou expirado.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem409IncidentExists:
+      description: Ocorrência ativa equivalente encontrada; inclui o identificador para adesão.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ProblemDetails"
+              - type: object
+                required: [existingIncidentId]
+                properties:
+                  existingIncidentId: { type: string, format: uuid }
+    Problem:
+      description: Erro RFC 7807. Para falhas sintáticas/estruturais usar o status 400; para bloqueios semânticos de privacidade usar 422.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }

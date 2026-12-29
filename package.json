@@ -1,0 +1,42 @@
+{
+  "name": "voz-dos-bairros-vga",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "node --experimental-strip-types drizzle/seed.ts",
+    "db:purge": "node --experimental-strip-types scripts/purge-expired-data.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.1",
+    "next": "^15.5.7",
+    "pg": "^8.16.3",
+    "react": "^19.1.2",
+    "react-dom": "^19.1.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.18",
+    "@types/node": "^22.18.13",
+    "@types/pg": "^8.15.6",
+    "@types/react": "^19.1.16",
+    "@types/react-dom": "^19.1.9",
+    "drizzle-kit": "^0.31.7",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
