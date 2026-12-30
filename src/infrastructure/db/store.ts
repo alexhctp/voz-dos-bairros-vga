@@ -1,5 +1,6 @@
 import type { IncidentStatus } from "./schema/incidents";
 import type { IncidentEventType } from "./schema/events";
+import type { FeedbackCategory } from "./schema/feedback";
 
 export interface CatalogContactDTO {
   id: string;
@@ -133,10 +134,27 @@ export interface ConfirmResolutionTxInput {
   instance?: string;
 }
 
+export interface CreateFeedbackTxInput {
+  category: FeedbackCategory;
+  message: string;
+  returnContact: string | null;
+  clientIp: string;
+  now?: Date;
+  instance?: string;
+}
+
+export interface CreatedFeedbackDTO {
+  id: string;
+  category: FeedbackCategory;
+  createdAt: string;
+}
+
 export interface PurgeExpiredResult {
   deletedAntiAbuseEvents: number;
   deletedParticipations: number;
   minimizedIncidents: number;
+  redactedFeedbackContacts: number;
+  deletedFeedback: number;
 }
 
 export interface PersistenceStore {
@@ -175,6 +193,7 @@ export interface PersistenceStore {
     status: IncidentStatus;
     resolvedAt: Date | null;
   }>;
+  createFeedbackTx(input: CreateFeedbackTxInput): Promise<CreatedFeedbackDTO>;
   purgeExpiredData(now?: Date): Promise<PurgeExpiredResult>;
 }
 
@@ -193,7 +212,7 @@ export function getPersistenceStore(): PersistenceStore {
     return overrideStore;
   }
   if (!defaultStore) {
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL?.trim()) {
       defaultStore = createPostgresStore();
     } else {
       defaultStore = createInMemoryStore({ seedCatalog: true });

@@ -8,6 +8,7 @@ export const ANTI_ABUSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const RATE_LIMIT_QUOTAS = {
   INCIDENT_CREATE: 3,
   PROTOCOL_CREATE: 5,
+  FEEDBACK_CREATE: 3,
 } as const;
 
 export type QuotaScope = keyof typeof RATE_LIMIT_QUOTAS;
@@ -194,7 +195,9 @@ export async function enforceQuotaInTransaction(params: {
     const label =
       params.scopeKey === "INCIDENT_CREATE"
         ? "criações de ocorrência (máximo 3 a cada 24 horas)"
-        : "vínculos de protocolo (máximo 5 a cada 24 horas)";
+        : params.scopeKey === "PROTOCOL_CREATE"
+          ? "vínculos de protocolo (máximo 5 a cada 24 horas)"
+          : "envios de sugestão (máximo 3 a cada 24 horas)";
     throw new ApiProblemError(
       rateLimitProblem(
         `Limite temporário atingido para ${label}. Aguarde antes de tentar novamente.`,

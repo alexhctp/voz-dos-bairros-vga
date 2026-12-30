@@ -16,6 +16,7 @@ import {
 } from "@/infrastructure/anti-abuse/ip-rate-limiter";
 import type { AntiAbuseScope } from "./schema/anti-abuse";
 import type { IncidentEventType } from "./schema/events";
+import type { FeedbackCategory } from "./schema/feedback";
 import type { IncidentStatus, ParticipationKind } from "./schema/incidents";
 import {
   ApiProblemError,
@@ -31,6 +32,8 @@ import type {
   CatalogDTO,
   CatalogNeighborhoodDTO,
   ConfirmResolutionTxInput,
+  CreatedFeedbackDTO,
+  CreateFeedbackTxInput,
   CreateIncidentTxInput,
   IncidentEventDTO,
   IncidentQueryFilters,
@@ -44,6 +47,8 @@ import type {
 
 const DEDUP_WINDOW_MS = 12 * 60 * 60 * 1000;
 const RETENTION_TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+const FEEDBACK_CONTACT_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const FEEDBACK_RECORD_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
 interface MemoryIncident {
   id: string;
@@ -98,6 +103,16 @@ interface MemoryAntiAbuseEvent {
   expiresAt: Date;
 }
 
+interface MemoryFeedback {
+  id: string;
+  category: FeedbackCategory;
+  message: string;
+  returnContact: string | null;
+  createdAt: Date;
+  contactExpiresAt: Date | null;
+  expiresAt: Date;
+}
+
 class AsyncKeyedMutex {
   private queues = new Map<string, Promise<void>>();
 
@@ -132,6 +147,7 @@ export interface InMemoryStoreInstance extends PersistenceStore {
     participations: MemoryParticipation[];
     events: MemoryEvent[];
     antiAbuseEvents: MemoryAntiAbuseEvent[];
+    feedback: MemoryFeedback[];
   };
   seedIncident(input: {
     id?: string;
@@ -171,6 +187,7 @@ export function createInMemoryStore(options?: { seedCatalog?: boolean }): InMemo
     participations: [] as MemoryParticipation[],
     events: [] as MemoryEvent[],
     antiAbuseEvents: [] as MemoryAntiAbuseEvent[],
+    feedback: [] as MemoryFeedback[],
   };
 
   function mapContact(c: SeedServiceContact, includeRules = false): CatalogContactDTO {
@@ -351,6 +368,7 @@ export function createInMemoryStore(options?: { seedCatalog?: boolean }): InMemo
       tables.participations.length = 0;
       tables.events.length = 0;
       tables.antiAbuseEvents.length = 0;
+      tables.feedback.length = 0;
     },
 
     async getCatalog(): Promise<CatalogDTO> {
@@ -877,6 +895,46 @@ export function createInMemoryStore(options?: { seedCatalog?: boolean }): InMemo
       });
     },
 
+    async createFeedbackTx(input: CreateFeedbackTxInput): Promise<CreatedFeedbackDTO> {
+      return mutex.runExclusive("tx:write", async () => {
+        await Promise.resolve();
+        const now = input.now ?? new Date();
+        const contactExpiresAt = input.returnContact
+          ? new Date(now.getTime() + FEEDBACK_CONTACT_RETENTION_MS)
+          : null;
+        const expiresAt = new Date(now.getTime() + FEEDBACK_RECORD_RETENTION_MS);
+
+        const stagedAntiAbuse: MemoryAntiAbuseEvent[] = [];
+        await enforceQuotaInTransaction({
+          store: createStagedAntiAbuseStore(stagedAntiAbuse),
+          clientIp: input.clientIp,
+          scopeKey: "FEEDBACK_CREATE",
+          incidentId: null,
+          now,
+          instance: input.instance,
+        });
+
+        const inserted: MemoryFeedback = {
+          id: crypto.randomUUID(),
+          category: input.category,
+          message: input.message,
+          returnContact: input.returnContact,
+          createdAt: now,
+          contactExpiresAt,
+          expiresAt,
+        };
+
+        tables.antiAbuseEvents.push(...stagedAntiAbuse);
+        tables.feedback.push(inserted);
+
+        return {
+          id: inserted.id,
+          category: inserted.category,
+          createdAt: inserted.createdAt.toISOString(),
+        };
+      });
+    },
+
     async purgeExpiredData(now: Date = new Date()): Promise<PurgeExpiredResult> {
       const retentionCutoff = new Date(now.getTime() - RETENTION_TWO_YEARS_MS);
 
@@ -909,10 +967,33 @@ export function createInMemoryStore(options?: { seedCatalog?: boolean }): InMemo
         }
       }
 
+      let redactedFeedbackContacts = 0;
+      for (const item of tables.feedback) {
+        if (
+          item.returnContact !== null &&
+          item.contactExpiresAt &&
+          item.contactExpiresAt.getTime() <= now.getTime()
+        ) {
+          item.returnContact = null;
+          item.contactExpiresAt = null;
+          redactedFeedbackContacts += 1;
+        }
+      }
+
+      const beforeFeedback = tables.feedback.length;
+      for (let i = tables.feedback.length - 1; i >= 0; i -= 1) {
+        if (tables.feedback[i]!.expiresAt.getTime() <= now.getTime()) {
+          tables.feedback.splice(i, 1);
+        }
+      }
+      const deletedFeedback = beforeFeedback - tables.feedback.length;
+
       return {
         deletedAntiAbuseEvents,
         deletedParticipations,
         minimizedIncidents,
+        redactedFeedbackContacts,
+        deletedFeedback,
       };
     },
   };

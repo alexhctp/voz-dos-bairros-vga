@@ -150,4 +150,50 @@ describe("IP rate limiter & ephemeral dailySalt rotation (US2)", () => {
       })
     ).rejects.toSatisfy((err: unknown) => err instanceof ApiProblemError && err.problem.status === 409);
   });
+
+  it("enforces rolling 24h quota of 3 FEEDBACK_CREATE across midnight boundary without storing raw IP", async () => {
+    const { store, events } = createTestTxStore();
+    const ip = "203.0.113.45";
+    const beforeMidnight = new Date("2026-12-29T02:40:00.000Z");
+    const afterMidnight = new Date("2026-12-29T03:20:00.000Z");
+
+    await enforceQuotaInTransaction({
+      store,
+      clientIp: ip,
+      scopeKey: "FEEDBACK_CREATE",
+      now: beforeMidnight,
+      secretOverride: secret,
+    });
+    await enforceQuotaInTransaction({
+      store,
+      clientIp: ip,
+      scopeKey: "FEEDBACK_CREATE",
+      now: beforeMidnight,
+      secretOverride: secret,
+    });
+    await enforceQuotaInTransaction({
+      store,
+      clientIp: ip,
+      scopeKey: "FEEDBACK_CREATE",
+      now: afterMidnight,
+      secretOverride: secret,
+    });
+
+    await expect(
+      enforceQuotaInTransaction({
+        store,
+        clientIp: ip,
+        scopeKey: "FEEDBACK_CREATE",
+        now: afterMidnight,
+        secretOverride: secret,
+      })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ApiProblemError &&
+        err.problem.status === 429 &&
+        err.problem.detail.includes("envios de sugestão")
+    );
+
+    expect(JSON.stringify(events)).not.toContain(ip);
+  });
 });

@@ -1,12 +1,25 @@
 import { z } from "zod";
 
+export const FOOTER_CREDIT_TEXT =
+  "Voz dos Bairros VGA - Feito com IA, café e indignação";
+
+export const DEFAULT_GITHUB_REPOSITORY_URL =
+  "https://github.com/alexhctp/voz-dos-bairros-vga";
+
+const SIMPLE_CONTACT_EMAIL_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+
 const serverEnvSchema = z.object({
-  DATABASE_URL: z.string().min(1, "DATABASE_URL é obrigatória").optional(),
+  DATABASE_URL: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(1, "DATABASE_URL é obrigatória").optional()
+  ),
   NEXT_PUBLIC_APP_URL: z
     .string()
     .url("NEXT_PUBLIC_APP_URL deve ser uma URL válida")
     .default("http://localhost:3000"),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().min(1).optional(),
+  NEXT_PUBLIC_CONTACT_EMAIL: z.string().optional(),
+  NEXT_PUBLIC_GITHUB_REPO_URL: z.string().optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1, "TURNSTILE_SECRET_KEY é obrigatória"),
   PARTICIPANT_TOKEN_SECRET: z
     .string()
@@ -52,4 +65,29 @@ export function getPublicAppUrl(): string {
 
 export function getPublicTurnstileSiteKey(): string {
   return process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+}
+
+export function getPublicContactEmail(override?: string | null): string | null {
+  const raw = override !== undefined ? override : process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+  if (!raw) return null;
+  const firstLine = raw.split(/[\r\n]/)[0] ?? "";
+  const cleaned = firstLine.replace(/[\x00-\x1F\x7F]/g, "").trim().toLowerCase();
+  if (!cleaned || !SIMPLE_CONTACT_EMAIL_PATTERN.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+export function getPublicGithubRepoUrl(override?: string | null): string {
+  const raw = override !== undefined ? override : process.env.NEXT_PUBLIC_GITHUB_REPO_URL;
+  if (!raw) return DEFAULT_GITHUB_REPOSITORY_URL;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall back to canonical official repository URL
+  }
+  return DEFAULT_GITHUB_REPOSITORY_URL;
 }

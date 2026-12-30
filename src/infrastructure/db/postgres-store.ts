@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { getDb, type AppDatabase } from "./client";
 import {
   antiAbuseEvents,
+  communityFeedback,
   incidentEvents,
   incidentParticipations,
   incidents,
@@ -32,6 +33,8 @@ import type {
   CatalogDTO,
   CatalogNeighborhoodDTO,
   ConfirmResolutionTxInput,
+  CreatedFeedbackDTO,
+  CreateFeedbackTxInput,
   CreateIncidentTxInput,
   IncidentEventDTO,
   IncidentQueryFilters,
@@ -45,6 +48,8 @@ import type {
 
 const DEDUP_WINDOW_MS = 12 * 60 * 60 * 1000;
 const RETENTION_TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+const FEEDBACK_CONTACT_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const FEEDBACK_RECORD_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 export const MINIMIZED_DESCRIPTION_TEXT =
   "Relato minimizado automaticamente após 2 anos da resolução, conforme política de retenção LGPD.";
 
@@ -951,6 +956,52 @@ export function createPostgresStore(dbOverride?: AppDatabase): PersistenceStore 
       });
     },
 
+    async createFeedbackTx(input: CreateFeedbackTxInput): Promise<CreatedFeedbackDTO> {
+      const db = resolveDb();
+      const now = input.now ?? new Date();
+      const contactExpiresAt = input.returnContact
+        ? new Date(now.getTime() + FEEDBACK_CONTACT_RETENTION_MS)
+        : null;
+      const expiresAt = new Date(now.getTime() + FEEDBACK_RECORD_RETENTION_MS);
+
+      return db.transaction(async (tx) => {
+        await enforceQuotaInTransaction({
+          store: createPgAntiAbuseTxStore(tx),
+          clientIp: input.clientIp,
+          scopeKey: "FEEDBACK_CREATE",
+          incidentId: null,
+          now,
+          instance: input.instance,
+        });
+
+        const [inserted] = await tx
+          .insert(communityFeedback)
+          .values({
+            category: input.category,
+            message: input.message,
+            return_contact: input.returnContact,
+            created_at: now,
+            contact_expires_at: contactExpiresAt,
+            expires_at: expiresAt,
+          })
+          .returning({
+            id: communityFeedback.id,
+            category: communityFeedback.category,
+            created_at: communityFeedback.created_at,
+          });
+
+        if (!inserted) {
+          throw new Error("Falha ao inserir sugestão da comunidade.");
+        }
+
+        return {
+          id: inserted.id,
+          category: inserted.category,
+          createdAt: inserted.created_at.toISOString(),
+        };
+      });
+    },
+
     async purgeExpiredData(now: Date = new Date()): Promise<PurgeExpiredResult> {
       const db = resolveDb();
       const retentionCutoff = new Date(now.getTime() - RETENTION_TWO_YEARS_MS);
@@ -978,10 +1029,31 @@ export function createPostgresStore(dbOverride?: AppDatabase): PersistenceStore 
           )
           .returning({ id: incidents.id });
 
+        const redactedContacts = await tx
+          .update(communityFeedback)
+          .set({
+            return_contact: null,
+            contact_expires_at: null,
+          })
+          .where(
+            and(
+              isNotNull(communityFeedback.return_contact),
+              lte(communityFeedback.contact_expires_at, now)
+            )
+          )
+          .returning({ id: communityFeedback.id });
+
+        const deletedFeedbackRows = await tx
+          .delete(communityFeedback)
+          .where(lte(communityFeedback.expires_at, now))
+          .returning({ id: communityFeedback.id });
+
         return {
           deletedAntiAbuseEvents: deletedAntiAbuse.length,
           deletedParticipations: deletedParticipations.length,
           minimizedIncidents: minimized.length,
+          redactedFeedbackContacts: redactedContacts.length,
+          deletedFeedback: deletedFeedbackRows.length,
         };
       });
     },

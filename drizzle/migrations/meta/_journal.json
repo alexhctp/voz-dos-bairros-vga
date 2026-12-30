@@ -8,6 +8,13 @@
       "when": 1798568718881,
       "tag": "0000_typical_sauron",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798651562606,
+      "tag": "0001_freezing_ravenous",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ export const antiAbuseScopeEnum = pgEnum("anti_abuse_scope", [
   "AFFECTED",
   "EMAIL_PRESSURE",
   "RESOLVE_VOTE",
+  "FEEDBACK_CREATE",
 ]);
 
 export const antiAbuseEvents = pgTable(
