@@ -67,7 +67,9 @@ Abra <http://localhost:3000>. Rotas principais:
 - `/nova-ocorrencia` — registrar ou aderir a uma ocorrência;
 - `/ocorrencia/<id>` — detalhes e ações comunitárias;
 - `/relatorios` — relatórios;
-- `/api/catalog` — catálogo usado pela aplicação.
+- `/contato` — canal de contato e sugestões da comunidade (formulário protegido e e-mail direto);
+- `/api/catalog` — catálogo usado pela aplicação;
+- `POST /api/feedback` (e `/api/v1/feedback`) — registro interno de sugestões comunitárias (sem leitura pública).
 
 ### Persistência PostgreSQL local
 
@@ -96,7 +98,11 @@ A arquitetura prevista usa Vercel Hobby para a aplicação, Supabase Free para
 PostgreSQL e Cloudflare Turnstile. A publicação requer configurar no provedor:
 `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`,
 `TURNSTILE_SECRET_KEY`, `PARTICIPANT_TOKEN_SECRET`,
-`PARTICIPANT_TOKEN_KEY_VERSION` e `IP_HASH_SECRET`.
+`PARTICIPANT_TOKEN_KEY_VERSION` e `IP_HASH_SECRET`. Opcionalmente, defina
+`NEXT_PUBLIC_CONTACT_EMAIL` para exibir o endereço oficial de sugestões com
+`mailto:` e cópia em 1 clique na página `/contato` (contatos opcionais de
+retorno enviados no formulário são removidos automaticamente após 180 dias e
+sugestões internas após 365 dias via `npm run db:purge`).
 
 Configure o domínio de produção no Turnstile, aplique as migrations e execute o
 seed no banco de produção antes de liberar o site. Configure segredos somente

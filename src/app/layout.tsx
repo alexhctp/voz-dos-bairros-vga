@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SiteFooter } from "@/components/layout/site-footer";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -69,6 +70,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     Relatórios
                   </Link>
                 </li>
+                <li>
+                  <Link
+                    href="/contato"
+                    className="inline-flex items-center px-3 py-2 min-h-12 rounded-lg text-sm font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] no-underline"
+                  >
+                    Contato
+                  </Link>
+                </li>
               </ul>
             </nav>
           </div>
@@ -78,19 +87,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <footer className="bg-[var(--surface)] border-t border-[var(--border)] mt-12">
-          <div className="max-w-5xl mx-auto px-4 py-6 text-sm text-[var(--text-muted)] space-y-2">
-            <p className="m-0">
-              <strong>Voz dos Bairros VGA</strong> — iniciativa cidadã independente para
-              acompanhamento coletivo de serviços essenciais em Varginha (MG).
-            </p>
-            <p className="m-0">
-              Privacidade desde o projeto (LGPD): não informe nome completo, CPF, telefone, e-mail
-              pessoal ou número de residência. A disponibilidade opera em modo best-effort, sem SLA
-              garantida.
-            </p>
-          </div>
-        </footer>
+        <SiteFooter />
       </body>
     </html>
   );

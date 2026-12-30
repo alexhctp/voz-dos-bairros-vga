@@ -96,11 +96,47 @@ describe("Retention & LGPD minimization purge (Phase 8)", () => {
       }
     );
 
+    // Add 3 feedback items:
+    // 1. Older than 365 days -> deleted completely
+    // 2. Older than 180 days with returnContact -> returnContact redacted, message preserved
+    // 3. Recent -> untouched
+    fixture.memoryStore!.tables.feedback.push(
+      {
+        id: "fb-expired-record",
+        category: "IMPROVEMENT",
+        message: "Sugestão antiga com mais de 1 ano.",
+        returnContact: null,
+        createdAt: new Date("2027-10-01T10:00:00.000Z"),
+        contactExpiresAt: null,
+        expiresAt: new Date("2028-10-01T10:00:00.000Z"),
+      },
+      {
+        id: "fb-expired-contact",
+        category: "NEW_NEIGHBORHOOD_OR_SERVICE",
+        message: "Sugestão recente ainda válida, mas com contato opcional vencido.",
+        returnContact: "contato-vencido@exemplo.org",
+        createdAt: new Date("2028-06-01T10:00:00.000Z"),
+        contactExpiresAt: new Date("2028-11-28T10:00:00.000Z"),
+        expiresAt: new Date("2029-06-01T10:00:00.000Z"),
+      },
+      {
+        id: "fb-active",
+        category: "BUG_REPORT",
+        message: "Relato recente dentro do prazo de 180 dias.",
+        returnContact: "contato-ativo@exemplo.org",
+        createdAt: new Date("2028-12-01T10:00:00.000Z"),
+        contactExpiresAt: new Date("2029-05-30T10:00:00.000Z"),
+        expiresAt: new Date("2029-12-01T10:00:00.000Z"),
+      }
+    );
+
     const firstPass = await purgeExpiredData({ now, store: fixture.store });
     expect(firstPass).toEqual({
       deletedAntiAbuseEvents: 1,
       deletedParticipations: 1,
       minimizedIncidents: 1,
+      redactedFeedbackContacts: 1,
+      deletedFeedback: 1,
     });
 
     const oldInc = await fixture.store.getIncidentById(oldResolvedId);
@@ -113,6 +149,15 @@ describe("Retention & LGPD minimization purge (Phase 8)", () => {
 
     expect(fixture.memoryStore!.tables.antiAbuseEvents).toHaveLength(1);
     expect(fixture.memoryStore!.tables.participations).toHaveLength(1);
+    expect(fixture.memoryStore!.tables.feedback).toHaveLength(2);
+
+    const redactedFb = fixture.memoryStore!.tables.feedback.find(
+      (f) => f.id === "fb-expired-contact"
+    );
+    const activeFb = fixture.memoryStore!.tables.feedback.find((f) => f.id === "fb-active");
+    expect(redactedFb?.returnContact).toBeNull();
+    expect(redactedFb?.contactExpiresAt).toBeNull();
+    expect(activeFb?.returnContact).toBe("contato-ativo@exemplo.org");
 
     // Second pass must be completely idempotent (0 changes)
     const secondPass = await purgeExpiredData({ now, store: fixture.store });
@@ -120,6 +165,8 @@ describe("Retention & LGPD minimization purge (Phase 8)", () => {
       deletedAntiAbuseEvents: 0,
       deletedParticipations: 0,
       minimizedIncidents: 0,
+      redactedFeedbackContacts: 0,
+      deletedFeedback: 0,
     });
   });
 });

@@ -1,0 +1,206 @@
+openapi: 3.1.0
+info:
+  title: Voz dos Bairros VGA — Contrato de Contato e Sugestões da Comunidade
+  version: 1.0.0
+  description: >
+    Contrato HTTP para recebimento de sugestões da comunidade com proteção
+    Cloudflare Turnstile, limite diário por actorHash efêmero e conformidade LGPD.
+    Não existe rota GET pública para leitura de sugestões.
+
+paths:
+  /api/feedback:
+    post:
+      operationId: createCommunityFeedback
+      summary: Registrar sugestão ou contato interno da comunidade
+      description: >
+        Registra uma sugestão interna enviada pelo formulário da página /contato.
+        Exige validação same-origin, cabeçalho X-Turnstile-Token válido e respeita
+        o limite de 3 envios por janela móvel de 24 horas por actorHash efêmero.
+        Sugestões e contatos opcionais nunca são exibidos em rotas públicas.
+      parameters:
+        - name: X-Turnstile-Token
+          in: header
+          required: true
+          description: Token de verificação Cloudflare Turnstile obtido no navegador.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFeedbackRequest"
+      responses:
+        "201":
+          description: Sugestão registrada internamente com sucesso.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateFeedbackResponse"
+        "400":
+          description: Payload malformado, campo obrigatório ausente, categoria inválida ou tamanho fora dos limites.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Origem não autorizada ou token Turnstile ausente/inválido/indisponível (fail-closed).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Bloqueio semântico LGPD (CPF, número residencial ou dados pessoais proibidos). Não ecoa o valor bloqueado nem persiste dados.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          description: Limite diário atingido (máximo de 3 sugestões por janela móvel de 24 horas por origem anônima).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /api/v1/feedback:
+    post:
+      operationId: createCommunityFeedbackV1
+      summary: Alias versionado compatível de POST /api/feedback
+      description: Reexporta exatamente o mesmo handler, validações, headers e respostas de POST /api/feedback.
+      parameters:
+        - name: X-Turnstile-Token
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFeedbackRequest"
+      responses:
+        "201":
+          description: Sugestão registrada internamente com sucesso.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateFeedbackResponse"
+        "400":
+          description: Erro de validação estrutural.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Origem ou Turnstile recusado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Bloqueio semântico de privacidade (LGPD).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "429":
+          description: Limite diário de envios excedido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+components:
+  schemas:
+    FeedbackCategory:
+      type: string
+      enum:
+        - IMPROVEMENT
+        - NEW_NEIGHBORHOOD_OR_SERVICE
+        - BUG_REPORT
+        - OTHER
+
+    CreateFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - message
+      properties:
+        category:
+          $ref: "#/components/schemas/FeedbackCategory"
+        message:
+          type: string
+          minLength: 10
+          maxLength: 2000
+          description: Conteúdo da sugestão sem CPF ou número/endereço residencial (permite citar canais institucionais de órgãos ao sugerir novos serviços).
+        returnContact:
+          type:
+            - string
+            - "null"
+          maxLength: 160
+          description: Contato opcional para retorno administrativo; nunca exposto publicamente nem aceita CPF ou número residencial.
+
+    CreateFeedbackResponse:
+      type: object
+      required:
+        - id
+        - category
+        - createdAt
+        - notice
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          $ref: "#/components/schemas/FeedbackCategory"
+        createdAt:
+          type: string
+          format: date-time
+        notice:
+          type: string
+          example: Sugestão registrada com sucesso para análise dos mantenedores. Ela não será exibida publicamente.
+
+    ProblemDetails:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+              code:
+                type: string
